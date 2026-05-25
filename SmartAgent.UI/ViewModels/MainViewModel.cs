@@ -142,6 +142,9 @@ public class MainViewModel : ObservableObject
         if (!string.IsNullOrEmpty(config.AnthropicKey))
             providers["anthropic"] = new AnthropicProvider(config.AnthropicKey);
 
+        if (!string.IsNullOrEmpty(config.OpenRouterKey))
+            providers["openrouter"] = new OpenRouterProvider(config.OpenRouterKey);
+
         return providers;
     }
 

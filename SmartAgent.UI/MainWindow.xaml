@@ -2,9 +2,10 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:SmartAgent.UI.Controls"
-        Title="Smart Agent"
+        Title="Smart Агент"
         Height="800" Width="1200"
         MinHeight="600" MinWidth="800"
+        WindowState="Maximized"
         Background="#121212"
         WindowStartupLocation="CenterScreen">
 
@@ -29,7 +30,7 @@
                 </Grid.RowDefinitions>
 
                 <TextBlock Grid.Row="0"
-                           Text="Smart Agent"
+                           Text="Smart Агент"
                            FontSize="18" FontWeight="Bold"
                            Foreground="White"
                            Margin="16,16,16,12"/>
@@ -87,17 +88,17 @@
                     <StackPanel HorizontalAlignment="Right"
                                 Orientation="Horizontal"
                                 VerticalAlignment="Center">
-                        <Button Content="Search"
-                                ToolTip="Поиск"
+                        <Button Content="🔍"
+                                ToolTip="Поиск по истории"
                                 Width="36" Height="36"
                                 Click="Search_Click"
                                 Style="{StaticResource IconButton}"/>
-                        <Button Content="Export"
-                                ToolTip="Экспорт"
+                        <Button Content="📤"
+                                ToolTip="Экспорт чата"
                                 Width="36" Height="36"
                                 Click="Export_Click"
                                 Style="{StaticResource IconButton}"/>
-                        <Button Content="Settings"
+                        <Button Content="⚙"
                                 ToolTip="Настройки"
                                 Width="36" Height="36"
                                 Click="Settings_Click"
@@ -157,7 +158,7 @@
                         <TextBlock x:Name="TokenCounter"
                                    Text="0 сообщений"
                                    FontSize="11"
-                                   Foreground="#666"
+                                   Foreground="#999999"
                                    VerticalAlignment="Center"
                                    Margin="8,0,0,0"/>
                     </StackPanel>
@@ -170,8 +171,8 @@
                         </Grid.ColumnDefinitions>
 
                         <Border Grid.Column="0"
-                                Background="#2D2D2D"
-                                BorderBrush="#404040"
+                                Background="#333333"
+                                BorderBrush="#555555"
                                 BorderThickness="1"
                                 CornerRadius="12"
                                 Margin="0,0,8,0">

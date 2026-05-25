@@ -16,6 +16,7 @@ public class AgentConfig
 {
     public string OpenAiKey { get; set; } = "";
     public string AnthropicKey { get; set; } = "";
+    public string OpenRouterKey { get; set; } = "";
     public bool PreferLocal { get; set; } = true;
 }
 
@@ -144,7 +145,8 @@ public class SmartAgent
             GpuVramGb: vram,
             AvailableRamGb: (float)ram,
             HasOpenAiKey: !string.IsNullOrEmpty(config.OpenAiKey),
-            HasAnthropicKey: !string.IsNullOrEmpty(config.AnthropicKey)
+            HasAnthropicKey: !string.IsNullOrEmpty(config.AnthropicKey),
+            HasOpenRouterKey: !string.IsNullOrEmpty(config.OpenRouterKey)
         );
     }
 

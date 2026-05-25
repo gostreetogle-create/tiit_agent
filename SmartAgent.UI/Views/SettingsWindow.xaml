@@ -14,6 +14,8 @@
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
@@ -34,7 +36,7 @@
                  Foreground="White"
                  BorderBrush="#404040"
                  Padding="8,6"
-                 Margin="0,4,0,12"
+                 Margin="0,4,0,8"
                  FontFamily="Consolas"/>
 
         <TextBlock Grid.Row="3"
@@ -47,17 +49,30 @@
                  Foreground="White"
                  BorderBrush="#404040"
                  Padding="8,6"
+                 Margin="0,4,0,8"
+                 FontFamily="Consolas"/>
+
+        <TextBlock Grid.Row="5"
+                   Text="OpenRouter API Key"
+                   Foreground="#888"
+                   FontSize="12"/>
+        <TextBox Grid.Row="6"
+                 x:Name="OpenRouterKeyBox"
+                 Background="#2D2D2D"
+                 Foreground="#E0E0E0"
+                 BorderBrush="#404040"
+                 Padding="8,6"
                  Margin="0,4,0,12"
                  FontFamily="Consolas"/>
 
-        <CheckBox Grid.Row="5"
+        <CheckBox Grid.Row="7"
                   x:Name="PreferLocalCheck"
                   Content="Предпочитать локальные модели"
                   Foreground="White"
                   IsChecked="True"
                   Margin="0,4,0,0"/>
 
-        <StackPanel Grid.Row="6"
+        <StackPanel Grid.Row="8"
                     Orientation="Horizontal"
                     HorizontalAlignment="Right"
                     Margin="0,16,0,0">

@@ -24,12 +24,14 @@ public partial class MainWindow : Window
     private void NewChat_Click(object sender, RoutedEventArgs e)
     {
         _viewModel.NewChat();
+        ChatTitle.Text = "Новый чат";
     }
 
     private async void Send_Click(object sender, RoutedEventArgs e)
     {
         CancelBtn.Visibility = Visibility.Visible;
         SendBtn.IsEnabled = false;
+        InputField.IsEnabled = false;
         _viewModel.IsLoading = true;
         try
         {
@@ -39,6 +41,7 @@ public partial class MainWindow : Window
         {
             CancelBtn.Visibility = Visibility.Collapsed;
             SendBtn.IsEnabled = true;
+            InputField.IsEnabled = true;
             _viewModel.IsLoading = false;
         }
     }
@@ -49,7 +52,8 @@ public partial class MainWindow : Window
             !System.Windows.Input.Keyboard.Modifiers.HasFlag(System.Windows.Input.ModifierKeys.Shift))
         {
             e.Handled = true;
-            await SendMessage();
+            if (SendBtn.IsEnabled)
+                await SendMessage();
         }
     }
 
@@ -59,14 +63,23 @@ public partial class MainWindow : Window
         if (string.IsNullOrEmpty(text)) return;
 
         InputField.Text = "";
-        InputField.IsEnabled = false;
-
         _viewModel.AddUserMessage(text);
 
-        var response = _viewModel.Chat(text);
-        _viewModel.UpdateRoutingInfo(response);
+        _viewModel.AddAssistantMessage("⏳ Думаю...");
 
-        _viewModel.AddAssistantMessage("...");
+        AgentResponse response;
+        try
+        {
+            response = _viewModel.Chat(text);
+        }
+        catch (Exception ex)
+        {
+            _viewModel.UpdateLastAssistantMessage($"❌ Ошибка: {ex.Message}");
+            MessagesScroll.ScrollToEnd();
+            return;
+        }
+
+        _viewModel.UpdateRoutingInfo(response);
 
         var fullResponse = new System.Text.StringBuilder();
 
@@ -78,24 +91,43 @@ public partial class MainWindow : Window
                 {
                     fullResponse.Append(chunk);
                     _viewModel.UpdateLastAssistantMessage(fullResponse.ToString());
+                    MessagesScroll.ScrollToEnd();
                 }
+            }
+            catch (OperationCanceledException)
+            {
+                _viewModel.UpdateLastAssistantMessage(
+                    fullResponse.Length > 0
+                        ? fullResponse.ToString() + "\n\n⚠️ Отменено пользователем"
+                        : "⚠️ Отменено пользователем");
+                return;
             }
             catch (Exception ex)
             {
-                _viewModel.UpdateLastAssistantMessage($"Ошибка: {ex.Message}");
+                _viewModel.UpdateLastAssistantMessage(
+                    fullResponse.Length > 0
+                        ? fullResponse.ToString() + $"\n\n❌ Ошибка: {ex.Message}"
+                        : $"❌ Ошибка: {ex.Message}");
+                MessagesScroll.ScrollToEnd();
+                return;
             }
         }
         else
         {
-            _viewModel.UpdateLastAssistantMessage("Ошибка: ни один провайдер не доступен. Проверьте настройки.");
+            var provider = _viewModel.InfoProvider;
+            if (string.IsNullOrEmpty(provider))
+                provider = "неизвестный провайдер";
+            _viewModel.UpdateLastAssistantMessage(
+                $"❌ Провайдер «{provider}» не отвечает.\n\n" +
+                "Возможные причины:\n" +
+                "• Ollama не запущен (запустите: ollama serve)\n" +
+                "• API ключ не указан в Настройках\n" +
+                "• Нет доступа к интернету");
         }
 
         _viewModel.TotalCost += response.Cost;
         CostStatus.Text = $"Стоимость: ${_viewModel.TotalCost:F4}";
         TokenCounter.Text = $"{_viewModel.MessageCount} сообщений";
-
-        InputField.IsEnabled = true;
-        InputField.Focus();
 
         MessagesScroll.ScrollToEnd();
     }
@@ -107,6 +139,13 @@ public partial class MainWindow : Window
 
     private void Export_Click(object sender, RoutedEventArgs e)
     {
+        if (_viewModel.Messages.Count == 0)
+        {
+            MessageBox.Show("Нет сообщений для экспорта.", "Экспорт",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
         var dialog = new Microsoft.Win32.SaveFileDialog
         {
             Filter = "Text files (*.txt)|*.txt|Markdown (*.md)|*.md",
@@ -122,6 +161,7 @@ public partial class MainWindow : Window
                 sb.AppendLine();
             }
             System.IO.File.WriteAllText(dialog.FileName, sb.ToString());
+            CostStatus.Text = "Экспорт выполнен";
         }
     }
 
@@ -144,11 +184,16 @@ public partial class MainWindow : Window
         CancelBtn.Visibility = Visibility.Collapsed;
         SendBtn.IsEnabled = true;
         InputField.IsEnabled = true;
+        _viewModel.IsLoading = false;
+
+        var lastMsg = _viewModel.Messages.LastOrDefault();
+        if (lastMsg != null && lastMsg.Content == "⏳ Думаю...")
+            lastMsg.Content = "⚠️ Отменено";
     }
 
     private void Search_Click(object sender, RoutedEventArgs e)
     {
-        MessageBox.Show("Поиск по истории чатов будет доступен в следующей версии.", "Поиск",
+        MessageBox.Show("Поиск по истории чатов — в разработке.", "Поиск",
             MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
@@ -177,13 +222,13 @@ public partial class MainWindow : Window
 
     private void Image_Click(object sender, RoutedEventArgs e)
     {
-        MessageBox.Show("Загрузка изображений будет доступна в следующей версии.", "Изображение",
+        MessageBox.Show("Загрузка изображений — в разработке.", "Изображение",
             MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     private void Voice_Click(object sender, RoutedEventArgs e)
     {
-        MessageBox.Show("Голосовой ввод будет доступен в следующей версии.", "Голос",
+        MessageBox.Show("Голосовой ввод — в разработке.", "Голос",
             MessageBoxButton.OK, MessageBoxImage.Information);
     }
 }

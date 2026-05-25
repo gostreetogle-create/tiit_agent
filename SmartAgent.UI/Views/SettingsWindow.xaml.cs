@@ -6,6 +6,7 @@ public partial class SettingsWindow : Window
 {
     public string OpenAiKey { get; set; } = "";
     public string AnthropicKey { get; set; } = "";
+    public string OpenRouterKey { get; set; } = "";
     public bool PreferLocal { get; set; } = true;
 
     public SettingsWindow()
@@ -31,6 +32,7 @@ public partial class SettingsWindow : Window
                 {
                     OpenAiKeyBox.Text = config.OpenAiKey;
                     AnthropicKeyBox.Text = config.AnthropicKey;
+                    OpenRouterKeyBox.Text = config.OpenRouterKey;
                     PreferLocalCheck.IsChecked = config.PreferLocal;
                 }
             }
@@ -44,6 +46,7 @@ public partial class SettingsWindow : Window
         {
             OpenAiKey = OpenAiKeyBox.Text,
             AnthropicKey = AnthropicKeyBox.Text,
+            OpenRouterKey = OpenRouterKeyBox.Text,
             PreferLocal = PreferLocalCheck.IsChecked ?? true
         };
 

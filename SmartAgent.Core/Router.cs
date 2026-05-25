@@ -31,7 +31,8 @@ public record SystemContext(
     float GpuVramGb,
     float AvailableRamGb,
     bool HasOpenAiKey,
-    bool HasAnthropicKey
+    bool HasAnthropicKey,
+    bool HasOpenRouterKey = false
 );
 
 public class SmartRouter
@@ -100,6 +101,17 @@ public class SmartRouter
         return TaskType.SimpleChat;
     }
 
+    private static bool HasAnyCloudKey(SystemContext ctx) =>
+        ctx.HasOpenAiKey || ctx.HasAnthropicKey || ctx.HasOpenRouterKey;
+
+    private static string BestCloudProvider(SystemContext ctx)
+    {
+        if (ctx.HasOpenAiKey) return "openai";
+        if (ctx.HasAnthropicKey) return "anthropic";
+        if (ctx.HasOpenRouterKey) return "openrouter";
+        return "ollama";
+    }
+
     private RoutingDecision BuildDecision(
         TaskType task,
         SystemContext ctx,
@@ -126,7 +138,7 @@ public class SmartRouter
                 },
                 0.2f, 4096,
                 "Код — CodeLlama специализирована",
-                ctx.HasOpenAiKey ? "openai" : "ollama",
+                BestCloudProvider(ctx),
                 0m
             ),
 
@@ -135,7 +147,7 @@ public class SmartRouter
                 ctx.GpuVramGb >= 8 ? "codellama:7b" : "codellama:7b-q4_0",
                 0.1f, 4096,
                 "Отладка — CodeLlama для поиска ошибок",
-                ctx.HasOpenAiKey ? "openai" : "ollama",
+                BestCloudProvider(ctx),
                 0m
             ),
 
@@ -144,6 +156,13 @@ public class SmartRouter
                 0.5f, 8192,
                 "Сложный анализ — GPT-4o лучший",
                 "anthropic", 0.03m
+            ),
+
+            TaskType.ComplexReasoning when ctx.HasOpenRouterKey => new(
+                task, "openrouter", "gpt-4o",
+                0.5f, 8192,
+                "Сложный анализ — GPT-4o через OpenRouter",
+                "ollama", 0.005m
             ),
 
             TaskType.ComplexReasoning => new(
@@ -159,6 +178,13 @@ public class SmartRouter
                 0.9f, 8192,
                 "Творчество — Claude самый лучший",
                 "ollama", 0.015m
+            ),
+
+            TaskType.Creative when ctx.HasOpenRouterKey => new(
+                task, "openrouter", "claude-3.5-sonnet",
+                0.9f, 8192,
+                "Творчество — Claude через OpenRouter",
+                "ollama", 0.003m
             ),
 
             TaskType.Math => new(
