@@ -1,0 +1,845 @@
+C# — Отличный выбор! 🎯
+Почему C# лучше для Windows агента
+
+C# vs Rust vs Python для Windows:
+
+C#    ✅ Нативный для Windows
+      ✅ WPF/WinUI3 — лучший GUI на Windows
+      ✅ .NET 8 — очень быстрый
+      ✅ async/await — встроенный
+      ✅ NuGet — огромная экосистема
+      ✅ Visual Studio — лучшая IDE
+      ✅ Легче писать и поддерживать
+
+Rust  ⚠️ Сложнее писать
+      ⚠️ GUI библиотеки слабее
+      ✅ Максимальная скорость
+
+Python ❌ Медленный
+       ❌ GIL ограничивает потоки
+       ✅ AI библиотеки
+Решение: C# как основа + Python только для ML если нужно
+
+Структура проекта
+
+SmartAgent/
+├── SmartAgent.sln
+├── SmartAgent.Core/          # Логика агента
+│   ├── Agent.cs
+│   ├── Router.cs
+│   ├── Memory.cs
+│   └── Tools/
+├── SmartAgent.Providers/     # LLM провайдеры
+│   ├── OllamaProvider.cs
+│   ├── OpenAIProvider.cs
+│   └── AnthropicProvider.cs
+├── SmartAgent.UI/            # WPF интерфейс
+│   ├── App.xaml
+│   ├── MainWindow.xaml
+│   ├── Views/
+│   └── ViewModels/
+└── SmartAgent.Tests/
+Создание проекта
+powershell
+
+# Создаём solution
+dotnet new sln -n SmartAgent
+
+# Проекты
+dotnet new classlib -n SmartAgent.Core    --framework net8.0
+dotnet new classlib -n SmartAgent.Providers --framework net8.0
+dotnet new wpf     -n SmartAgent.UI       --framework net8.0-windows
+
+# Добавляем в solution
+dotnet sln add SmartAgent.Core
+dotnet sln add SmartAgent.Providers
+dotnet sln add SmartAgent.UI
+
+# NuGet пакеты
+dotnet add SmartAgent.Providers package OpenAI
+dotnet add SmartAgent.Providers package Anthropic.SDK
+dotnet add SmartAgent.Providers package OllamaSharp
+dotnet add SmartAgent.Core package Microsoft.Extensions.DependencyInjection
+dotnet add SmartAgent.Core package Microsoft.Extensions.Logging
+dotnet add SmartAgent.UI package CommunityToolkit.Mvvm
+dotnet add SmartAgent.UI package MarkdownSharp
+dotnet add SmartAgent.UI package Hardcodet.NotifyIcon.Wpf
+Роутер SmartAgent.Core/Router.cs
+csharp
+
+using System.Text.RegularExpressions;
+
+namespace SmartAgent.Core;
+
+public enum TaskType
+{
+    SimpleChat,
+    CodeGeneration,
+    CodeDebug,
+    ComplexReasoning,
+    Creative,
+    DocumentAnalysis,
+    WebSearch,
+    Math,
+    Translation
+}
+
+public record RoutingDecision(
+    TaskType TaskType,
+    string Provider,      // "ollama" | "openai" | "anthropic"
+    string Model,
+    float Temperature,
+    int MaxTokens,
+    string Reason,
+    string Fallback,
+    decimal EstimatedCost
+);
+
+public record SystemContext(
+    bool HasGpu,
+    float GpuVramGb,
+    float AvailableRamGb,
+    bool HasOpenAiKey,
+    bool HasAnthropicKey
+);
+
+public class SmartRouter
+{
+    // Компилируем Regex один раз — быстро!
+    private static readonly Dictionary<string, Regex> _patterns = new()
+    {
+        ["code_gen"]   = new(@"(?i)(напиши|создай|сделай).*(код|функци|класс|скрипт)", 
+                             RegexOptions.Compiled),
+        ["code_debug"] = new(@"(?i)(ошибка|баг|не работает|исправь|debug|fix|error)",  
+                             RegexOptions.Compiled),
+        ["complex"]    = new(@"(?i)(проанализируй|сравни|объясни подробно|архитектур)",
+                             RegexOptions.Compiled),
+        ["math"]       = new(@"(?i)(вычисли|реши|уравнение|интеграл|матрица)",         
+                             RegexOptions.Compiled),
+        ["creative"]   = new(@"(?i)(напиши (рассказ|историю|стихи)|придумай)",          
+                             RegexOptions.Compiled),
+        ["search"]     = new(@"(?i)(найди|поищи|что сейчас|новости|погода)",            
+                             RegexOptions.Compiled),
+        ["translate"]  = new(@"(?i)(переведи|translate|перевод)",                       
+                             RegexOptions.Compiled),
+        ["docs"]       = new(@"(?i)(прочитай|анализируй|суммаризируй).*(файл|документ)",
+                             RegexOptions.Compiled),
+    };
+
+    // Кеш решений
+    private readonly Dictionary<int, RoutingDecision> _cache = new();
+
+    public RoutingDecision Route(string query, SystemContext ctx)
+    {
+        // Быстрый кеш
+        int hash = query.GetHashCode();
+        if (_cache.TryGetValue(hash, out var cached))
+            return cached;
+
+        var taskType = DetectTask(query);
+        var decision = BuildDecision(taskType, ctx, query);
+        
+        _cache[hash] = decision;
+        return decision;
+    }
+
+    private TaskType DetectTask(string query)
+    {
+        // Параллельная проверка паттернов
+        var result = _patterns
+            .AsParallel()
+            .FirstOrDefault(p => p.Value.IsMatch(query));
+
+        return result.Key switch
+        {
+            "code_gen"   => TaskType.CodeGeneration,
+            "code_debug" => TaskType.CodeDebug,
+            "complex"    => TaskType.ComplexReasoning,
+            "math"       => TaskType.Math,
+            "creative"   => TaskType.Creative,
+            "search"     => TaskType.WebSearch,
+            "translate"  => TaskType.Translation,
+            "docs"       => TaskType.DocumentAnalysis,
+            _            => TaskType.SimpleChat
+        };
+    }
+
+    private RoutingDecision BuildDecision(
+        TaskType task, 
+        SystemContext ctx,
+        string query)
+    {
+        bool hasApi = ctx.HasOpenAiKey || ctx.HasAnthropicKey;
+        bool longQuery = query.Length > 500;
+
+        return task switch
+        {
+            // Простой чат — локально всегда
+            TaskType.SimpleChat => new(
+                task, "ollama",
+                ctx.GpuVramGb >= 8 ? "llama3.2:8b" : "llama3.2:3b",
+                0.7f, 2048,
+                "Простой чат — локально, бесплатно",
+                "ollama", 0m
+            ),
+
+            // Код — CodeLlama локально
+            TaskType.CodeGeneration => new(
+                task, "ollama",
+                ctx.GpuVramGb switch
+                {
+                    >= 24 => "codellama:34b",
+                    >= 16 => "codellama:13b",
+                    >= 8  => "codellama:7b",
+                    _     => "codellama:7b-q4_0"
+                },
+                0.2f, 4096,
+                "Код — CodeLlama специализирована",
+                ctx.HasOpenAiKey ? "openai" : "ollama",
+                0m
+            ),
+
+            // Сложный анализ
+            TaskType.ComplexReasoning when ctx.HasOpenAiKey => new(
+                task, "openai", "gpt-4o",
+                0.5f, 8192,
+                "Сложный анализ — GPT-4o лучший",
+                "anthropic", 0.03m
+            ),
+
+            TaskType.ComplexReasoning => new(
+                task, "ollama",
+                ctx.GpuVramGb >= 16 ? "qwen2.5:14b" : "qwen2.5:7b",
+                0.5f, 4096,
+                "Анализ локально — нет API ключа",
+                "ollama", 0m
+            ),
+
+            // Творчество — Claude
+            TaskType.Creative when ctx.HasAnthropicKey => new(
+                task, "anthropic", "claude-3-5-sonnet-20241022",
+                0.9f, 8192,
+                "Творчество — Claude самый лучший",
+                "ollama", 0.015m
+            ),
+
+            // Математика
+            TaskType.Math => new(
+                task, "ollama", "qwen2-math:7b",
+                0.1f, 4096,
+                "Математика — Qwen2-Math специализирован",
+                "openai", 0m
+            ),
+
+            // Перевод
+            TaskType.Translation => new(
+                task, "ollama", "qwen2.5:7b",
+                0.3f, 2048,
+                "Перевод — Qwen2.5 отличен для языков",
+                "ollama", 0m
+            ),
+
+            _ => new(
+                task, "ollama", "llama3.2",
+                0.7f, 2048,
+                "По умолчанию",
+                "ollama", 0m
+            )
+        };
+    }
+}
+Провайдеры SmartAgent.Providers/OllamaProvider.cs
+csharp
+
+using OllamaSharp;
+using OllamaSharp.Models.Chat;
+
+namespace SmartAgent.Providers;
+
+public interface ILlmProvider
+{
+    IAsyncEnumerable<string> StreamAsync(
+        string model,
+        List<Message> messages,
+        float temperature,
+        int maxTokens,
+        CancellationToken ct = default
+    );
+}
+
+// ═══════════════════════════════
+// OLLAMA — локальные модели
+// ═══════════════════════════════
+public class OllamaProvider : ILlmProvider
+{
+    private readonly OllamaApiClient _client;
+
+    public OllamaProvider(string host = "http://localhost:11434")
+    {
+        _client = new OllamaApiClient(host);
+    }
+
+    public async IAsyncEnumerable<string> StreamAsync(
+        string model,
+        List<Message> messages,
+        float temperature,
+        int maxTokens,
+        CancellationToken ct = default)
+    {
+        var ollamaMessages = messages.Select(m => new OllamaSharp.Models.Chat.Message
+        {
+            Role  = m.Role == "user" ? ChatRole.User : ChatRole.Assistant,
+            Content = m.Content
+        }).ToList();
+
+        var request = new ChatRequest
+        {
+            Model    = model,
+            Messages = ollamaMessages,
+            Stream   = true,
+            Options  = new()
+            {
+                Temperature = temperature,
+                NumPredict  = maxTokens,
+                NumGpu      = 999, // все слои на GPU!
+            }
+        };
+
+        await foreach (var chunk in _client.ChatAsync(request, ct))
+        {
+            if (chunk?.Message?.Content is { } content)
+                yield return content;
+        }
+    }
+
+    public async Task<bool> IsModelAvailable(string model)
+    {
+        var models = await _client.ListLocalModelsAsync();
+        return models.Any(m => m.Name.StartsWith(model));
+    }
+
+    public async Task PullModelAsync(
+        string model, 
+        IProgress<string>? progress = null)
+    {
+        await foreach (var status in _client.PullModelAsync(model))
+        {
+            progress?.Report(status?.Status ?? "");
+        }
+    }
+}
+
+// ═══════════════════════════════
+// OPENAI
+// ═══════════════════════════════
+public class OpenAiProvider : ILlmProvider
+{
+    private readonly OpenAI.Chat.ChatClient _client;
+
+    public OpenAiProvider(string apiKey, string model = "gpt-4o")
+    {
+        _client = new OpenAI.Chat.ChatClient(model, apiKey);
+    }
+
+    public async IAsyncEnumerable<string> StreamAsync(
+        string model,
+        List<Message> messages,
+        float temperature,
+        int maxTokens,
+        CancellationToken ct = default)
+    {
+        var chatMessages = messages.Select<Message, 
+            OpenAI.Chat.ChatMessage>(m => m.Role switch
+        {
+            "system"    => OpenAI.Chat.ChatMessage.CreateSystemMessage(m.Content),
+            "assistant" => OpenAI.Chat.ChatMessage.CreateAssistantMessage(m.Content),
+            _           => OpenAI.Chat.ChatMessage.CreateUserMessage(m.Content)
+        }).ToList();
+
+        var options = new OpenAI.Chat.ChatCompletionOptions
+        {
+            Temperature = temperature,
+            MaxOutputTokenCount = maxTokens,
+        };
+
+        await foreach (var update in _client
+            .CompleteChatStreamingAsync(chatMessages, options, ct))
+        {
+            foreach (var part in update.ContentUpdate)
+                yield return part.Text;
+        }
+    }
+}
+
+// ═══════════════════════════════
+// ANTHROPIC
+// ═══════════════════════════════
+public class AnthropicProvider : ILlmProvider
+{
+    private readonly Anthropic.SDK.AnthropicClient _client;
+
+    public AnthropicProvider(string apiKey)
+    {
+        _client = new Anthropic.SDK.AnthropicClient(apiKey);
+    }
+
+    public async IAsyncEnumerable<string> StreamAsync(
+        string model,
+        List<Message> messages,
+        float temperature,
+        int maxTokens,
+        CancellationToken ct = default)
+    {
+        var anthropicMessages = messages
+            .Where(m => m.Role != "system")
+            .Select(m => new Anthropic.SDK.Messaging.Message
+            {
+                Role    = m.Role == "user" 
+                    ? Anthropic.SDK.Common.RoleType.User 
+                    : Anthropic.SDK.Common.RoleType.Assistant,
+                Content = m.Content
+            }).ToList();
+
+        var systemMsg = messages
+            .FirstOrDefault(m => m.Role == "system")?.Content 
+            ?? "Ты умный ассистент.";
+
+        var request = new Anthropic.SDK.Messaging.MessageParameters
+        {
+            Model      = model,
+            Messages   = anthropicMessages,
+            System     = systemMsg,
+            MaxTokens  = maxTokens,
+            Temperature = (decimal)temperature,
+            Stream     = Anthropic.SDK.Streaming.SSEResponseType.SSE
+        };
+
+        await foreach (var res in _client.Messages
+            .StreamClaudeMessageAsync(request, ct))
+        {
+            if (res.Delta?.Text is { } text)
+                yield return text;
+        }
+    }
+}
+Главный агент SmartAgent.Core/Agent.cs
+csharp
+
+using SmartAgent.Providers;
+
+namespace SmartAgent.Core;
+
+public record Message(string Role, string Content);
+
+public class AgentResponse
+{
+    public string Provider  { get; set; } = "";
+    public string Model     { get; set; } = "";
+    public string Reason    { get; set; } = "";
+    public decimal Cost     { get; set; }
+    public IAsyncEnumerable<string>? Stream { get; set; }
+}
+
+public class SmartAgent
+{
+    private readonly SmartRouter _router;
+    private readonly Dictionary<string, ILlmProvider> _providers;
+    private readonly List<Message> _memory = new();
+    private readonly SystemContext _ctx;
+    
+    public decimal TotalCost { get; private set; }
+
+    public SmartAgent(AgentConfig config)
+    {
+        _router = new SmartRouter();
+        _ctx    = DetectSystemContext(config);
+
+        // Регистрируем провайдеры
+        _providers = new Dictionary<string, ILlmProvider>
+        {
+            ["ollama"] = new OllamaProvider(),
+        };
+
+        if (!string.IsNullOrEmpty(config.OpenAiKey))
+            _providers["openai"] = new OpenAiProvider(config.OpenAiKey);
+
+        if (!string.IsNullOrEmpty(config.AnthropicKey))
+            _providers["anthropic"] = new AnthropicProvider(config.AnthropicKey);
+    }
+
+    public AgentResponse Chat(string userMessage)
+    {
+        // Роутинг
+        var decision = _router.Route(userMessage, _ctx);
+
+        // Добавляем в память
+        _memory.Add(new Message("user", userMessage));
+
+        // Выбираем провайдера
+        if (!_providers.TryGetValue(decision.Provider, out var provider))
+        {
+            // Fallback
+            provider = _providers[decision.Fallback] 
+                    ?? _providers["ollama"];
+        }
+
+        TotalCost += decision.EstimatedCost;
+
+        // Возвращаем стриминг
+        return new AgentResponse
+        {
+            Provider = decision.Provider,
+            Model    = decision.Model,
+            Reason   = decision.Reason,
+            Cost     = decision.EstimatedCost,
+            Stream   = StreamResponse(
+                provider,
+                decision.Model,
+                decision.Temperature,
+                decision.MaxTokens
+            )
+        };
+    }
+
+    private async IAsyncEnumerable<string> StreamResponse(
+        ILlmProvider provider,
+        string model,
+        float temperature,
+        int maxTokens)
+    {
+        var fullResponse = new System.Text.StringBuilder();
+        var messages = GetContextMessages();
+
+        await foreach (var chunk in provider.StreamAsync(
+            model, messages, temperature, maxTokens))
+        {
+            fullResponse.Append(chunk);
+            yield return chunk;
+        }
+
+        // Сохраняем полный ответ в память
+        _memory.Add(new Message("assistant", fullResponse.ToString()));
+    }
+
+    private List<Message> GetContextMessages()
+    {
+        var result = new List<Message>
+        {
+            new("system", 
+                "Ты умный ассистент. Отвечай на языке пользователя.")
+        };
+        // Последние 20 сообщений
+        result.AddRange(_memory.TakeLast(20));
+        return result;
+    }
+
+    private SystemContext DetectSystemContext(AgentConfig config)
+    {
+        // Определяем GPU через DirectX или nvidia-smi
+        bool hasGpu = false;
+        float vram  = 0f;
+
+        try
+        {
+            var result = System.Diagnostics.Process.Start(
+                new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName  = "nvidia-smi",
+                    Arguments = "--query-gpu=memory.total --format=csv,noheader",
+                    RedirectStandardOutput = true,
+                    UseShellExecute = false,
+                }
+            );
+            if (result != null)
+            {
+                string output = result.StandardOutput.ReadToEnd();
+                if (float.TryParse(
+                    output.Replace("MiB", "").Trim(), 
+                    out float mb))
+                {
+                    hasGpu = true;
+                    vram   = mb / 1024f;
+                }
+            }
+        }
+        catch { /* GPU не найден */ }
+
+        var ram = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 1e9f;
+
+        return new SystemContext(
+            HasGpu:          hasGpu,
+            GpuVramGb:       vram,
+            AvailableRamGb:  (float)ram,
+            HasOpenAiKey:    !string.IsNullOrEmpty(config.OpenAiKey),
+            HasAnthropicKey: !string.IsNullOrEmpty(config.AnthropicKey)
+        );
+    }
+
+    public void ClearMemory() => _memory.Clear();
+    public int MessageCount  => _memory.Count;
+}
+
+public class AgentConfig
+{
+    public string OpenAiKey     { get; set; } = "";
+    public string AnthropicKey  { get; set; } = "";
+    public bool   PreferLocal   { get; set; } = true;
+}
+WPF Интерфейс MainWindow.xaml
+xml
+
+<Window x:Class="SmartAgent.UI.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+        Title="Smart Agent" 
+        Height="800" Width="1200"
+        MinHeight="600" MinWidth="800"
+        Background="#121212"
+        WindowStartupLocation="CenterScreen">
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="260"/>        <!-- Боковая панель -->
+            <ColumnDefinition Width="*"/>           <!-- Чат -->
+            <ColumnDefinition Width="280"/>        <!-- Инфо панель -->
+        </Grid.ColumnDefinitions>
+
+        <!-- ═══════════════════════════ -->
+        <!-- ЛЕВАЯ ПАНЕЛЬ               -->
+        <!-- ═══════════════════════════ -->
+        <Border Grid.Column="0" 
+                Background="#171717"
+                BorderBrush="#2D2D2D"
+                BorderThickness="0,0,1,0">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <!-- Логотип -->
+                <TextBlock Grid.Row="0"
+                           Text="🤖 Smart Agent"
+                           FontSize="18" FontWeight="Bold"
+                           Foreground="White"
+                           Margin="16,16,16,12"/>
+
+                <!-- Кнопка нового чата -->
+                <Button Grid.Row="1"
+                        x:Name="NewChatBtn"
+                        Content="+ Новый чат"
+                        Margin="12,0,12,8"
+                        Padding="12,10"
+                        Background="#2D2D2D"
+                        Foreground="White"
+                        BorderBrush="#404040"
+                        Click="NewChat_Click">
+                    <Button.Style>
+                        <Style TargetType="Button">
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border Background="{TemplateBinding Background}"
+                                                BorderBrush="{TemplateBinding BorderBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="8"
+                                                Padding="{TemplateBinding Padding}">
+                                            <ContentPresenter 
+                                                HorizontalAlignment="Left"/>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter Property="Background" 
+                                                        Value="#3D3D3D"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </Button.Style>
+                </Button>
+
+                <!-- История чатов -->
+                <ListView Grid.Row="2"
+                          x:Name="ChatHistory"
+                          Background="Transparent"
+                          BorderThickness="0"
+                          Margin="8,0">
+                    <ListView.ItemContainerStyle>
+                        <Style TargetType="ListViewItem">
+                            <Setter Property="Background" Value="Transparent"/>
+                            <Setter Property="Foreground" Value="#CCCCCC"/>
+                            <Setter Property="Padding" Value="8"/>
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListViewItem">
+                                        <Border Background="{TemplateBinding Background}"
+                                                CornerRadius="6"
+                                                Padding="{TemplateBinding Padding}">
+                                            <ContentPresenter/>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter Property="Background" Value="#2D2D2D"/>
+                                            </Trigger>
+                                            <Trigger Property="IsSelected" Value="True">
+                                                <Setter Property="Background" Value="#3D3D3D"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListView.ItemContainerStyle>
+                </ListView>
+
+                <!-- Статус системы -->
+                <StackPanel Grid.Row="3" Margin="12,8,12,12">
+                    <Separator Background="#2D2D2D" Margin="0,0,0,8"/>
+                    <TextBlock x:Name="GpuStatus"
+                               FontSize="11" 
+                               Foreground="#888"/>
+                    <TextBlock x:Name="CostStatus"
+                               FontSize="11"
+                               Foreground="#888"
+                               Margin="0,2,0,0"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ═══════════════════════════ -->
+        <!-- ЦЕНТР — ЧАТ               -->
+        <!-- ═══════════════════════════ -->
+        <Grid Grid.Column="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="56"/>   <!-- Заголовок -->
+                <RowDefinition Height="*"/>    <!-- Сообщения -->
+                <RowDefinition Height="Auto"/> <!-- Ввод -->
+            </Grid.RowDefinitions>
+
+            <!-- Заголовок -->
+            <Border Grid.Row="0"
+                    Background="#1A1A1A"
+                    BorderBrush="#2D2D2D"
+                    BorderThickness="0,0,0,1">
+                <Grid Margin="20,0">
+                    <TextBlock x:Name="ChatTitle"
+                               Text="💬 Новый чат"
+                               FontSize="16" FontWeight="Bold"
+                               Foreground="White"
+                               VerticalAlignment="Center"/>
+                    
+                    <StackPanel HorizontalAlignment="Right"
+                                Orientation="Horizontal"
+                                VerticalAlignment="Center">
+                        
+                        <Button Content="🔍" 
+                                ToolTip="Поиск"
+                                Width="36" Height="36"
+                                Click="Search_Click"
+                                Style="{StaticResource IconButton}"/>
+                        
+                        <Button Content="📤" 
+                                ToolTip="Экспорт"
+                                Width="36" Height="36"
+                                Click="Export_Click"
+                                Style="{StaticResource IconButton}"/>
+                        
+                        <Button Content="⚙️" 
+                                ToolTip="Настройки"
+                                Width="36" Height="36"
+                                Click="Settings_Click"
+                                Style="{StaticResource IconButton}"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Сообщения -->
+            <ScrollViewer Grid.Row="1"
+                          x:Name="MessagesScroll"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled"
+                          Background="#121212"
+                          Padding="20">
+                <ItemsControl x:Name="MessagesList">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <!-- MessageBubble UserControl -->
+                            <local:MessageBubble 
+                                DataContext="{Binding}"
+                                Margin="0,4"/>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+
+            <!-- Панель ввода -->
+            <Border Grid.Row="2"
+                    Background="#1A1A1A"
+                    BorderBrush="#2D2D2D"
+                    BorderThickness="0,1,0,0"
+                    Padding="20,12,20,16">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Инструменты -->
+                    <StackPanel Grid.Row="0" 
+                                Orientation="Horizontal"
+                                Margin="0,0,0,8">
+                        <Button Content="📎" 
+                                ToolTip="Прикрепить файл"
+                                Click="Attach_Click"
+                                Style="{StaticResource IconButton}"/>
+                        <Button Content="🖼️" 
+                                ToolTip="Изображение"
+                                Click="Image_Click"
+                                Style="{StaticResource IconButton}"/>
+                        <Button Content="🎙️" 
+                                x:Name="VoiceBtn"
+                                ToolTip="Голосовой ввод"
+                                Click="Voice_Click"
+                                Style="{StaticResource IconButton}"/>
+                        
+                        <TextBlock x:Name="TokenCounter"
+                                   Text="0 токенов"
+                                   FontSize="11"
+                                   Foreground="#666"
+                                   VerticalAlignment="Center"
+                                   Margin="8,0,0,0"/>
+                    </StackPanel>
+
+                    <!-- Поле ввода + кнопка -->
+                    <Grid Grid.Row="1">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <Border Grid.Column="0"
+                                Background="#2D2D2D"
+                                BorderBrush="#404040"
+                                BorderThickness="1"
+                                CornerRadius="12"
+                                Margin="0,0,8,0">
+                            <TextBox x:Name="InputField"
+                                     Background="Transparent"
+                                     Foreground="White"
+                                     BorderThickness="0"
+                                     Padding="16,12"
+                                     FontSize="14"
+                                     FontFamily="Segoe UI"
+                                     TextWrapping="Wrap"
+                                     AcceptsReturn="True"
+                                     MaxHeight="120"
+                                     VerticalScrollBarVisibility="Auto"
+                                     CaretBrush="White"
+                                     KeyDown="Input_KeyDown"
+                                     TextChanged="Input_TextChanged">
+                                <TextBox.
