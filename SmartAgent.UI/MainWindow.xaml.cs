@@ -46,7 +46,7 @@ public partial class MainWindow : Window
     private async void Input_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
         if (e.Key == System.Windows.Input.Key.Enter &&
-            !System.Windows.Input.Keyboard.Modifiers.HasFlag(System.Windows.Input.KeyboardModifierKeys.Shift))
+            !System.Windows.Input.Keyboard.Modifiers.HasFlag(System.Windows.Input.ModifierKeys.Shift))
         {
             e.Handled = true;
             await SendMessage();

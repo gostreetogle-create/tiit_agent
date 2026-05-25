@@ -1,55 +1,58 @@
+using Anthropic.SDK;
+using Anthropic.SDK.Messaging;
 using SmartAgent.Core;
+using System.Runtime.CompilerServices;
+using CoreMessage = SmartAgent.Core.Message;
 
 namespace SmartAgent.Providers;
 
 public class AnthropicProvider : ILlmProvider
 {
-    private readonly string _apiKey;
+    private readonly AnthropicClient _client;
 
     public AnthropicProvider(string apiKey)
     {
-        _apiKey = apiKey;
+        _client = new AnthropicClient(new APIAuthentication(apiKey));
     }
 
     public async IAsyncEnumerable<string> StreamAsync(
         string model,
-        List<Message> messages,
+        List<CoreMessage> messages,
         float temperature,
         int maxTokens,
-        CancellationToken ct = default)
+        [EnumeratorCancellation] CancellationToken ct = default)
     {
-        var client = new Anthropic.SDK.Anthropic(new Anthropic.SDK.APIAuthentication(_apiKey));
-
         var anthropicMessages = messages
             .Where(m => m.Role != "system")
-            .Select(m => new Anthropic.SDK.Message
-            {
-                Role = m.Role == "user"
-                    ? Anthropic.SDK.RoleType.User
-                    : Anthropic.SDK.RoleType.Assistant,
-                Content = m.Content
-            }).ToList();
+            .Select(m => new Anthropic.SDK.Messaging.Message(
+                m.Role == "user" ? RoleType.User : RoleType.Assistant,
+                m.Content
+            )).ToList();
 
         var systemMsg = messages
-            .FirstOrDefault(m => m.Role == "system")?.Content
-            ?? "Ты умный ассистент.";
+            .FirstOrDefault(m => m.Role == "system")?.Content;
 
-        var request = new Anthropic.SDK.MessageParameters
+        var request = new MessageParameters
         {
             Model = model,
             Messages = anthropicMessages,
-            System = systemMsg,
             MaxTokens = maxTokens,
-            Temperature = temperature,
+            Temperature = (decimal)temperature,
             Stream = true
         };
 
-        await foreach (var res in client.Messages.StreamMessageAsync(request, ct))
+        if (!string.IsNullOrEmpty(systemMsg))
+        {
+            request.System = new List<SystemMessage>
+            {
+                new SystemMessage(systemMsg)
+            };
+        }
+
+        await foreach (var res in _client.Messages.StreamClaudeMessageAsync(request, ct))
         {
             if (res.Delta?.Text is { Length: > 0 } text)
                 yield return text;
-            else if (res.ContentBlock?.Text is { Length: > 0 } blockText)
-                yield return blockText;
         }
     }
 }

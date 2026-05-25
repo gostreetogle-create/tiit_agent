@@ -1,4 +1,5 @@
 using SmartAgent.Core;
+using System.Runtime.CompilerServices;
 
 namespace SmartAgent.Providers;
 
@@ -27,7 +28,7 @@ public class OpenAiProvider : ILlmProvider
         List<Message> messages,
         float temperature,
         int maxTokens,
-        CancellationToken ct = default)
+        [EnumeratorCancellation] CancellationToken ct = default)
     {
         var client = GetClient(model);
 

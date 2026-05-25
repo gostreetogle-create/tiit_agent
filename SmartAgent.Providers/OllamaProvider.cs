@@ -1,11 +1,16 @@
 using OllamaSharp;
+using OllamaSharp.Models;
+using OllamaSharp.Models.Chat;
 using SmartAgent.Core;
+using System.Runtime.CompilerServices;
+using CoreMessage = SmartAgent.Core.Message;
+using OllamaMessage = OllamaSharp.Models.Chat.Message;
 
 namespace SmartAgent.Providers;
 
 public class OllamaProvider : ILlmProvider
 {
-    private readonly OllamaApiClient _client;
+    private readonly IOllamaApiClient _client;
 
     public OllamaProvider(string host = "http://localhost:11434")
     {
@@ -14,45 +19,48 @@ public class OllamaProvider : ILlmProvider
 
     public async IAsyncEnumerable<string> StreamAsync(
         string model,
-        List<Message> messages,
+        List<CoreMessage> messages,
         float temperature,
         int maxTokens,
-        CancellationToken ct = default)
+        [EnumeratorCancellation] CancellationToken ct = default)
     {
         _client.SelectedModel = model;
 
-        var chatMessages = messages.Select(m => new Message
+        var chatMessages = messages.Select(m => new OllamaMessage
         {
-            Role = m.Role == "user" ? ChatRoleType.User : ChatRoleType.Assistant,
+            Role = m.Role == "user" ? ChatRole.User : ChatRole.Assistant,
             Content = m.Content
         }).ToList();
 
-        var chat = new Chat(_client);
-
-        foreach (var msg in chatMessages)
+        var request = new ChatRequest
         {
-            var response = chat.Send(msg.Content, ct);
-            await foreach (var token in response)
+            Messages = chatMessages,
+            Options = new RequestOptions
             {
-                if (!string.IsNullOrEmpty(token))
-                    yield return token;
+                Temperature = temperature,
+                NumPredict = maxTokens
             }
+        };
+
+        await foreach (var chunk in _client.Chat(request, ct))
+        {
+            if (chunk?.Message?.Content is { Length: > 0 } content)
+                yield return content;
         }
     }
 
     public async Task<bool> IsModelAvailable(string model)
     {
-        var models = await _client.ListLocalModelsAsync();
-        return models.Any(m => m.Name.StartsWith(model));
+        var models = await _client.ListLocalModels(default);
+        return models.Any(m => m.Name.StartsWith(model, StringComparison.OrdinalIgnoreCase));
     }
 
-    public async Task PullModelAsync(
-        string model,
-        IProgress<string>? progress = null)
+    public async IAsyncEnumerable<string> PullModelAsync(string model)
     {
-        await foreach (var status in _client.PullModelAsync(model))
+        await foreach (var status in _client.PullModel(model))
         {
-            progress?.Report(status?.Status ?? "");
+            if (status?.Status is { Length: > 0 } s)
+                yield return s;
         }
     }
 }

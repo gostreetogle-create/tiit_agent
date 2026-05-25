@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 
 namespace SmartAgent.Core;
 
@@ -70,7 +71,7 @@ public class SmartAgent
         string model,
         float temperature,
         int maxTokens,
-        CancellationToken ct)
+        [EnumeratorCancellation] CancellationToken ct)
     {
         var fullResponse = new System.Text.StringBuilder();
         var messages = GetContextMessages();
@@ -83,14 +84,6 @@ public class SmartAgent
                 fullResponse.Append(chunk);
                 yield return chunk;
             }
-        }
-        catch (OperationCanceledException)
-        {
-            yield break;
-        }
-        catch (Exception ex)
-        {
-            yield return $"[Ошибка: {ex.Message}]";
         }
         finally
         {

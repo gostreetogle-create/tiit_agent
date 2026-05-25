@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using SmartAgent.Core;
 using SmartAgent.Providers;
 using System.Collections.ObjectModel;
+using AgentCore = SmartAgent.Core.SmartAgent;
 
 namespace SmartAgent.UI.ViewModels;
 
@@ -38,7 +39,7 @@ public class ChatHistoryItem : ObservableObject
 
 public class MainViewModel : ObservableObject
 {
-    private SmartAgent _agent;
+    private AgentCore _agent;
     private CancellationTokenSource? _cts;
     private decimal _totalCost;
     private string _infoProvider = "";
@@ -47,7 +48,6 @@ public class MainViewModel : ObservableObject
     private string _infoGpu = "";
     private string _infoRam = "";
     private bool _isLoading;
-    private string _memoryPath = "";
 
     public ObservableCollection<ChatMessageViewModel> Messages { get; } = new();
     public ObservableCollection<ChatHistoryItem> ChatHistory { get; } = new();
@@ -103,11 +103,11 @@ public class MainViewModel : ObservableObject
         LoadSystemInfo();
     }
 
-    private static SmartAgent CreateAgent(AgentConfig config)
+    private static AgentCore CreateAgent(AgentConfig config)
     {
-        var ctx = SmartAgent.DetectSystemContext(config);
+        var ctx = AgentCore.DetectSystemContext(config);
         var providers = BuildProviders(config);
-        var agent = new SmartAgent(ctx, providers);
+        var agent = new AgentCore(ctx, providers);
         agent.MemoryPath = GetMemoryPath();
         return agent;
     }
